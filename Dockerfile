@@ -17,6 +17,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 
 # Generate Prisma Client
+RUN DATABASE_URL=postgresql://build:build@localhost:5432/build pnpm exec prisma generate --config prisma7.config.js
 
 # Expose our application
 EXPOSE 5000
