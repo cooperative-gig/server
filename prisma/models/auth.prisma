@@ -1,0 +1,133 @@
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+
+  @@map("account_status")
+}
+
+enum OtpPurpose {
+  LOGIN
+  PHONE_VERIFICATION
+
+  @@map("otp_purpose")
+}
+
+enum OtpStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  BLOCKED
+
+  @@map("otp_status")
+}
+
+enum SecurityEventType {
+  LOGIN_SUCCESS
+  LOGIN_FAILED
+  OTP_SENT
+  OTP_VERIFICATION_FAILED
+  SESSION_REVOKED
+  ACCOUNT_STATUS_CHANGED
+
+  @@map("security_event_type")
+}
+
+model User {
+  id              String        @id @default(uuid()) @db.Uuid
+  phoneNumber     String        @unique @map("phone_number") @db.VarChar(16)
+  phoneVerifiedAt DateTime?     @map("phone_verified_at") @db.Timestamptz(6)
+  accountStatus   AccountStatus @default(ACTIVE) @map("account_status")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime?     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  userRoles     UserRole[]           @relation("UserRoleUser")
+  assignedRoles UserRole[]           @relation("UserRoleAssignedBy")
+  otpChallenges AuthOtpChallenge[]
+  sessions      AuthSession[]
+  securityLogs  AccountSecurityLog[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @unique @db.VarChar(40)
+  description String? @db.Text
+
+  userRoles UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  roleId     String    @map("role_id") @db.Uuid
+  assignedBy String?   @map("assigned_by") @db.Uuid
+  grantedAt  DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  user     User  @relation("UserRoleUser", fields: [userId], references: [id], onDelete: Cascade)
+  role     Role  @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  assigner User? @relation("UserRoleAssignedBy", fields: [assignedBy], references: [id], onDelete: SetNull)
+
+  @@index([userId], map: "idx_user_roles_user_id")
+  @@index([roleId], map: "idx_user_roles_role_id")
+  @@map("user_roles")
+}
+
+model AuthOtpChallenge {
+  id           String     @id @default(uuid()) @db.Uuid
+  userId       String?    @map("user_id") @db.Uuid
+  phoneNumber  String     @map("phone_number") @db.VarChar(16)
+  otpHash      String     @map("otp_hash") @db.VarChar(255)
+  purpose      OtpPurpose
+  status       OtpStatus  @default(PENDING)
+  attemptCount Int        @default(0) @map("attempt_count")
+  requestIp    String?    @map("request_ip") @db.Inet
+  expiresAt    DateTime   @map("expires_at") @db.Timestamptz(6)
+  verifiedAt   DateTime?  @map("verified_at") @db.Timestamptz(6)
+  consumedAt   DateTime?  @map("consumed_at") @db.Timestamptz(6)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([phoneNumber, purpose, createdAt], map: "idx_otp_phone_purpose_created")
+  @@index([userId], map: "idx_otp_user_id")
+  @@index([expiresAt], map: "idx_otp_expires_at")
+  @@index([requestIp, createdAt], map: "idx_otp_request_ip_created")
+  @@map("auth_otp_challenges")
+}
+
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash") @db.VarChar(255)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  lastUsedAt       DateTime? @map("last_used_at") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt], map: "idx_auth_sessions_user_revoked")
+  @@index([expiresAt], map: "idx_auth_sessions_expires")
+  @@map("auth_sessions")
+}
+
+model AccountSecurityLog {
+  id          String            @id @default(uuid()) @db.Uuid
+  userId      String?           @map("user_id") @db.Uuid
+  eventType   SecurityEventType @map("event_type")
+  description String?           @db.VarChar(255)
+  ipAddress   String?           @map("ip_address") @db.Inet
+  userAgent   String?           @map("user_agent") @db.Text
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt], map: "idx_security_logs_user_created")
+  @@index([eventType, createdAt], map: "idx_security_logs_event_created")
+  @@map("account_security_logs")
+}
