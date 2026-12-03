@@ -2,13 +2,12 @@
 
 model Worker {
   id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @unique @db.Uuid
   cooperativeId         String    @db.Uuid
   serviceId             String    @db.Uuid
   fullName              String
-  phone                 String    @unique
   joiningDate           DateTime  @db.Date
   profileStatus         String
-  accountStatus         String
   isAvailable           Boolean
   availabilityStartTime DateTime? @db.Time(6)
   availabilityEndTime   DateTime? @db.Time(6)
@@ -17,6 +16,8 @@ model Worker {
   reviewedAt            DateTime? @db.Timestamp(6)
   rejectionReason       String?
 
+  user           User                  @relation("WorkerUser", fields: [userId], references: [id])
+  reviewer       User?                 @relation("WorkerReviewer", fields: [reviewedBy], references: [id])
   qualifications WorkerQualification[]
 
   @@map("workers")
