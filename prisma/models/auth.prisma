@@ -46,6 +46,8 @@ model User {
   otpChallenges AuthOtpChallenge[]
   sessions      AuthSession[]
   securityLogs  AccountSecurityLog[]
+  worker        Worker?   @relation("WorkerUser")
+  reviewedWorkers Worker[] @relation("WorkerReviewer")
 
   @@map("users")
 }
