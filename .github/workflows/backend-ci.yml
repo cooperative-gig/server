@@ -34,6 +34,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cooperative_gig?schema=public
 
+      - name: Generate Prisma client
+        run: pnpm exec prisma generate
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cooperative_gig?schema=public
+
       - name: Run backend tests
         run: pnpm test
         env:
