@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { prisma } from "../../database/prisma.js";
 import { sendSuccess } from "../../shared/utils/response.js";
+import workersRoutes from "../../modules/workers/workers.routes.js";
 
 const router = Router();
 
@@ -35,5 +36,7 @@ router.get('/check/db', async (req, res) => {
         },
     );
 });
+
+router.use('/', workersRoutes);
 
 export default router;
