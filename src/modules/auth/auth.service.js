@@ -12,8 +12,18 @@ import {
     createOtpChallenge,
     findLatestPendingOtpChallenge,
     findUserByPhoneNumber,
+    findOrCreateUser as findOrCreateUserRecord,
+    ensureUserRole as ensureUserRoleRecord,
     updateOtpChallengeStatus,
 } from './auth.repository.js';
+
+export function findOrCreateUser({ phoneNumber, tx }) {
+    return findOrCreateUserRecord({ phoneNumber, tx });
+}
+
+export function ensureUserRole({ userId, roleName, assignedBy, tx }) {
+    return ensureUserRoleRecord({ userId, roleName, assignedBy, tx });
+}
 import {
     findActiveAuthSession,
     findActiveSessionUser,

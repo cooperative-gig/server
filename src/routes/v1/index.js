@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../../database/prisma.js";
 import { sendSuccess } from "../../shared/utils/response.js";
 import authRoutes from "../../modules/auth/auth.routes.js";
+import workersRoutes from "../../modules/workers/workers.routes.js";
 
 const router = Router();
 

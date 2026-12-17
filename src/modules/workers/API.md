@@ -1,105 +1,81 @@
-# Worker Module — API Documentation
+# Worker Registration API
 
-**Location:** `src/modules/workers/API.md`  
-**Base path:** `/api/v1`  
-**Status:** Partially implemented — core registration tested; security and integration pending.
+**Endpoint:** `POST /api/v1/workers`
 
-## Endpoint index
+**Batch 1 status:** Core registration implementation is frozen for further feature development. Automated mocked and HTTP tests passed. HTTP registration remains fail-closed; external integration is pending, and the batch is not production-ready.
 
-| Method | Path | Description | Status |
-|---|---|---|---|
-| POST | `/api/v1/workers` | Register a worker | Partially implemented |
+## Request
 
-## 1. Register Worker
-
-### Endpoint
-
-`POST /api/v1/workers`
-
-Registers a worker directly under a cooperative. The intended caller is an authorized administrator of that cooperative. No separate membership application or approval workflow is currently implemented.
-
-### Authentication and authorization
-
-Currently not enforced. The endpoint accepts `cooperativeId` from the request body. Authentication, role checks and cooperative-scoped authorization must be implemented before production use.
-
-### Request body
-
-Content-Type: `application/json`
-
-| Field | Type | Required | Validation |
-|---|---|---|---|
-| `cooperativeId` | string | Yes | UUID |
-| `serviceId` | string | Yes | UUID |
-| `fullName` | string | Yes | Trimmed; 2–100 characters |
-| `phone` | string | Yes | Trimmed; 10 digits, starting with 6–9 |
-
-Unknown fields are rejected. Phone numbers with a `+91` prefix are not currently accepted. UUID validation checks format, not entity existence.
-
-### Request example
+Requires the Auth access cookie. The JSON body is strict; unknown fields are rejected.
 
 ```json
 {
   "cooperativeId": "550e8400-e29b-41d4-a716-446655440000",
   "serviceId": "550e8400-e29b-41d4-a716-446655440001",
   "fullName": "Test Worker",
-  "phone": "9876543210"
+  "phoneNumber": "+919876543210"
 }
 ```
 
-### Success response — 201 Created
+`cooperativeId` and `serviceId` are UUIDs. `fullName` is trimmed and must be 2–100 characters. `phoneNumber` follows Auth's `+91` plus ten digits format, with the first national digit from 6–9. The client cannot supply user, role, status, reviewer, or availability values.
 
-The controller returns `success: true`, the message `Worker registered successfully`, and the created worker in `data`.
+## Success response
 
-Illustrative response (generated identifiers and dates vary; nullable fields and date serialization should be checked against the running API):
+If the route's authorization dependency is implemented, success is HTTP 201:
 
 ```json
 {
   "success": true,
-  "message": "Worker registered successfully",
+  "code": "WORKER_REGISTERED",
+  "message": "Worker registered successfully.",
   "data": {
-    "id": "550e8400-e29b-41d4-a716-446655440002",
+    "id": "worker-uuid",
+    "userId": "user-uuid",
     "cooperativeId": "550e8400-e29b-41d4-a716-446655440000",
     "serviceId": "550e8400-e29b-41d4-a716-446655440001",
     "fullName": "Test Worker",
-    "phone": "9876543210",
-    "joiningDate": "2026-11-29T00:00:00.000Z",
+    "joiningDate": "2026-12-17T00:00:00.000Z",
     "profileStatus": "APPROVED",
-    "accountStatus": "INACTIVE",
     "isAvailable": false,
     "availabilityStartTime": null,
     "availabilityEndTime": null,
-    "requestedAt": "2026-11-29T02:00:00.000Z",
-    "reviewedBy": null,
-    "reviewedAt": null,
+    "requestedAt": "2026-12-17T00:00:00.000Z",
+    "reviewedBy": "administrator-user-uuid",
+    "reviewedAt": "2026-12-17T00:00:00.000Z",
     "rejectionReason": null
   }
 }
 ```
 
-### Error responses
+## Errors
 
-| HTTP status | Error code | Condition |
+| Status | Code | Meaning |
 |---|---|---|
-| 400 Bad Request | `VALIDATION_ERROR` | Missing, malformed or unknown request fields |
-| 409 Conflict | `WORKER_ALREADY_EXISTS` | Phone already registered globally |
+| 400 | `VALIDATION_ERROR` | Missing, malformed, or unknown request fields |
+| 401 | `UNAUTHORIZED`, `INVALID_ACCESS_TOKEN` | Authentication is missing or invalid |
+| 403 | `ACCOUNT_UNAVAILABLE` | Target user is suspended or disabled |
+| 409 | `WORKER_ALREADY_EXISTS` | Target user already has a worker profile |
+| 500 | `ROLE_CONFIGURATION_ERROR` | Seeded `WORKER` role is missing |
+| 503 | `WORKER_AUTHORIZATION_UNAVAILABLE` | Cooperative scoped administrator authorization is not implemented; HTTP request is refused |
 
-Validation errors are passed to the shared error middleware with message `Request validation failed.` and details containing field paths and messages. Duplicate errors use message `A worker with this phone number already exists.` The exact serialized error envelope has not been verified here; refer to the shared error middleware.
+Errors use the shared flat envelope, for example:
 
-### Business rules
+```json
+{
+  "success": false,
+  "code": "WORKER_ALREADY_EXISTS",
+  "message": "A worker with this phone number already exists."
+}
+```
 
-- A worker can belong to only one cooperative at a time.
-- Phone numbers are globally unique among worker records, regardless of cooperative or account status.
-- Workers with the same name but different phone numbers are allowed.
-- Duplicate registration is rejected, including attempts to re-register inactive workers.
-- The service checks for an existing worker before creation; the database unique constraint also protects against concurrent duplicate requests.
-- The service handles Prisma `P2002` as a duplicate worker error. This assumes phone is the relevant unique constraint.
+## Workflow and boundaries
 
-### Initial values
+The Worker service runs account resolution, role assignment, duplicate detection, and profile creation in one Prisma transaction. It calls the internal Auth service contracts `findOrCreateUser({ phoneNumber, tx })` and `ensureUserRole({ userId, roleName, assignedBy, tx })`; it does not import the Auth repository. User provisioning uses `createMany({ skipDuplicates: true })` followed by a lookup, so concurrent Worker requests use the unique phone constraint without modifying an existing User. `Worker.userId` is unique and guards concurrent profile creation. A PostgreSQL transaction advisory lock serializes active assignment checks for the same user and role because the schema has no partial unique constraint for active roles. These concurrency guarantees have only been inspected and mocked, not exercised against PostgreSQL.
 
-| Field | Value |
-|---|---|
-| `joiningDate` | Current date (service supplies current timestamp) |
-| `requestedAt` | Current timestamp |
-| `profileStatus` | `APPROVED` |
-| `accountStatus` | `INACTIVE` |
-| `isAvailable` | `false` |
+Existing accounts and their roles are preserved. Registration does not add `CUSTOMER` or modify `phoneVerifiedAt`. New users retain the schema's `ACTIVE` default, with verification unset. Direct approval uses the authenticated registering administrator as `reviewedBy` and the current time as `reviewedAt`; the same actor is used for `UserRole.assignedBy`.
+
+The route currently applies `protect` and then rejects all requests with `WORKER_AUTHORIZATION_UNAVAILABLE`. Auth role data alone cannot establish that an administrator may register workers in the requested cooperative. Cooperative and Service module interfaces are also unavailable, so existence, active status, and cooperative service eligibility are not checked yet.
+
+## Tests
+
+The current suite reports **18 passed, 0 failed, 0 skipped**: 4 validation tests, 11 mocked registration-service tests, and 3 HTTP tests against the mounted router. No real PostgreSQL integration tests or Auth OTP/session regression tests were executed. Real rollback, constraints, and concurrent transaction behavior remain unverified; see [PENDING.md](./PENDING.md).

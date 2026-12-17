@@ -1,13 +1,13 @@
 import { prisma } from "../../database/prisma.js";
 
-export const createWorker = async (data) => {
-    return prisma.worker.create({
+export const createWorker = async (data, tx = prisma) => {
+    return tx.worker.create({
         data
     });
 };
 
-export const findWorkerByPhone = async (phone) => {
-    return prisma.worker.findUnique({
-        where: { phone }
+export const findWorkerByUserId = async (userId, tx = prisma) => {
+    return tx.worker.findUnique({
+        where: { userId }
     });
 };

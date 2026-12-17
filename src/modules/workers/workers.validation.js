@@ -15,11 +15,11 @@ export const registerWorkerSchema = {
             .min(2, "Full name must contain at least 2 characters")
             .max(100, "Full name cannot exceed 100 characters"),
 
-        phone: z.string()
+        phoneNumber: z.string()
             .trim()
             .regex(
-                /^[6-9]\d{9}$/,
-                "Invalid Indian mobile number"
+                /^\+91[6-9]\d{9}$/,
+                "Enter a valid Indian mobile number with +91."
             ),
     }),
 };

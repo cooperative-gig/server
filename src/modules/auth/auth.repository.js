@@ -18,6 +18,39 @@ export function findUserByPhoneNumber(phoneNumber) {
     });
 }
 
+// Internal registration contracts. Callers pass their transaction client so
+// account and feature-profile writes can commit or roll back together.
+export function findOrCreateUser({ phoneNumber, tx }) {
+    if (!tx) throw new TypeError('A transaction client is required to provision a registration User.');
+    return tx.user.createMany({
+        data: [{ phoneNumber }],
+        skipDuplicates: true,
+    }).then(() => tx.user.findUnique({
+        where: { phoneNumber },
+        select: { id: true, phoneNumber: true, accountStatus: true, phoneVerifiedAt: true },
+    }));
+}
+
+export async function ensureUserRole({ userId, roleName, assignedBy, tx }) {
+    if (!tx) throw new TypeError('A transaction client is required to assign a registration role.');
+    // Serialize assignments for this user/role pair; the schema has no partial
+    // unique constraint for active assignments.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}:${roleName}`}, 0))`;
+    const role = await tx.role.findUnique({ where: { name: roleName }, select: { id: true } });
+    if (!role) return null;
+
+    const active = await tx.userRole.findFirst({
+        where: { userId, roleId: role.id, revokedAt: null },
+        select: { id: true },
+    });
+    if (active) return active;
+
+    return tx.userRole.create({
+        data: { userId, roleId: role.id, assignedBy },
+        select: { id: true },
+    });
+}
+
 export function createOtpChallenge({ userId, phoneNumber, otpHash, expiresAt }) {
     return prisma.$transaction(async (tx) => {
         await tx.authOtpChallenge.updateMany({
