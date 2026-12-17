@@ -1,7 +1,8 @@
 import { env } from '../config/env.js';
 import { AppError } from '../shared/errors/app-error.js';
 
-const prismaErrors = {
+// Turn common Prisma constraint errors into safe, consistent API responses.
+const prismaErrorResponses = {
     P2002: {
         statusCode: 409,
         code: 'CONFLICT',
@@ -49,11 +50,11 @@ export function errorMiddleware(error, req, res, next) {
     let message = 'An unexpected error occurred.';
     let exposeMessage = false;
 
-    if (error instanceof AppError && error.statusCode < 500) {
+    if (error instanceof AppError) {
         statusCode = error.statusCode;
         code = error.code;
-        exposeMessage = true;
-        message = error.message;
+        exposeMessage = error.expose;
+        message = exposeMessage ? error.message : 'An unexpected error occurred.';
     } else if (error?.name === 'ZodError') {
         statusCode = 400;
         code = 'VALIDATION_ERROR';
@@ -62,11 +63,16 @@ export function errorMiddleware(error, req, res, next) {
         statusCode = 400;
         code = 'INVALID_JSON';
         message = 'The request body contains invalid JSON.';
-    } else if (error?.name === 'PrismaClientKnownRequestError' && prismaErrors[error.code]) {
-        ({ statusCode, code, message } = prismaErrors[error.code]);
+    } else if (error?.name === 'PrismaClientKnownRequestError' && prismaErrorResponses[error.code]) {
+        ({ statusCode, code, message } = prismaErrorResponses[error.code]);
     }
 
-    const errorBody = {
+    if (statusCode >= 500 && !(error instanceof AppError)) {
+        console.error('Unhandled API error:', error?.stack ?? error?.name ?? 'Unknown error');
+    }
+
+    const response = {
+        success: false,
         code,
         message: exposeMessage ? error.message : message,
     };
@@ -75,15 +81,8 @@ export function errorMiddleware(error, req, res, next) {
     if (details !== undefined && (
         env.NODE_ENV !== 'production' || code === 'VALIDATION_ERROR'
     )) {
-        errorBody.details = details;
+        response.details = details;
     }
 
-    if (env.NODE_ENV !== 'production' && error?.stack) {
-        errorBody.stack = error.stack;
-    }
-
-    return res.status(statusCode).json({
-        success: false,
-        error: errorBody,
-    });
+    return res.status(statusCode).json(response);
 }

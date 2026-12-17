@@ -1,19 +1,17 @@
 export function sendSuccess(
     res,
-    message,
-    data = null,
-    statusCode = 200,
-    meta,
-) {
-    const body = {
-        success: true,
-        message,
+    {
+        message = 'Request successful',
+        code = 'SUCCESS',
         data,
-    };
+        meta,
+        statusCode = 200,
+    } = {},
+) {
+    const response = { success: true, code, message };
 
-    if (meta !== undefined) {
-        body.meta = meta;
-    }
+    if (data !== undefined) response.data = data;
+    if (meta !== undefined) response.meta = meta;
 
-    return res.status(statusCode).json(body);
+    return res.status(statusCode).json(response);
 }

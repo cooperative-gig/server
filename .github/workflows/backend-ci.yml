@@ -18,7 +18,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 12.18.0
+          version: 12.28.0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -33,3 +33,17 @@ jobs:
         run: pnpm exec prisma validate
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cooperative_gig?schema=public
+
+      - name: Generate Prisma client
+        run: pnpm exec prisma generate
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cooperative_gig?schema=public
+
+      - name: Run backend tests
+        run: pnpm test
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cooperative_gig?schema=public
+          JWT_ACCESS_SECRET: ci-access-secret
+          JWT_ACCESS_EXPIRES_IN: 15m
+          JWT_REFRESH_SECRET: ci-refresh-secret
+          JWT_REFRESH_EXPIRES_IN: 30d

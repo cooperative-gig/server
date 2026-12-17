@@ -6,18 +6,10 @@ enum AccountStatus {
   @@map("account_status")
 }
 
-enum OtpPurpose {
-  LOGIN
-  PHONE_VERIFICATION
-
-  @@map("otp_purpose")
-}
-
 enum OtpStatus {
   PENDING
   VERIFIED
   EXPIRED
-  BLOCKED
 
   @@map("otp_status")
 }
@@ -84,10 +76,8 @@ model AuthOtpChallenge {
   userId       String?    @map("user_id") @db.Uuid
   phoneNumber  String     @map("phone_number") @db.VarChar(16)
   otpHash      String     @map("otp_hash") @db.VarChar(255)
-  purpose      OtpPurpose
   status       OtpStatus  @default(PENDING)
   attemptCount Int        @default(0) @map("attempt_count")
-  requestIp    String?    @map("request_ip") @db.Inet
   expiresAt    DateTime   @map("expires_at") @db.Timestamptz(6)
   verifiedAt   DateTime?  @map("verified_at") @db.Timestamptz(6)
   consumedAt   DateTime?  @map("consumed_at") @db.Timestamptz(6)
@@ -95,10 +85,9 @@ model AuthOtpChallenge {
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
-  @@index([phoneNumber, purpose, createdAt], map: "idx_otp_phone_purpose_created")
+  @@index([phoneNumber, createdAt])
   @@index([userId], map: "idx_otp_user_id")
   @@index([expiresAt], map: "idx_otp_expires_at")
-  @@index([requestIp, createdAt], map: "idx_otp_request_ip_created")
   @@map("auth_otp_challenges")
 }
 
