@@ -348,3 +348,12 @@ active user/session, and attaches the user to `req.user`. Missing or invalid
 authentication returns HTTP `401`. OTP request/verification and refresh/logout
 remain public routes because each checks its own request data or cookie.
 Authorization by role and permissions is Phase 9.
+
+## Internal registration service contracts
+
+The Auth service exports two internal functions for trusted module orchestration:
+
+- `findOrCreateUser({ phoneNumber, tx })` uses duplicate-skipping `createMany` and a follow-up lookup to resolve the unique phone number or provision a User using schema defaults without changing an existing row. It does not verify the phone. The caller must supply the transaction client.
+- `ensureUserRole({ userId, roleName, assignedBy, tx })` requires an existing seeded Role and ensures an active assignment, retaining revoked historical rows. It returns `null` when the named Role is missing. The caller must supply the transaction client so role changes are atomic with the calling module's writes.
+
+These are service-to-service contracts, not public routes. Active role checks use a PostgreSQL transaction advisory lock because `UserRole` has no database constraint for one active user/role pair. This coordinates callers using this Auth function; it does not constrain unrelated database writers.
