@@ -29,3 +29,14 @@ export const registerWorker = async (req, res) => {
         statusCode: 201,
     });
 };
+
+export const listWorkers = async (req, res) => {
+    const result = await workerService.listWorkers(req.validated.query);
+
+    return sendSuccess(res, {
+        code: 'WORKERS_FETCHED',
+        message: 'Workers fetched successfully.',
+        data: result.data,
+        meta: result.meta,
+    });
+};

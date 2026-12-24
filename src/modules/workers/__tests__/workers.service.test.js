@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prisma } from '../../database/prisma.js';
-import { AppError } from '../../shared/errors/app-error.js';
-import { registerWorker } from './workers.service.js';
+import { prisma } from '../../../database/prisma.js';
+import { AppError } from '../../../shared/errors/app-error.js';
+import { listWorkers, registerWorker } from '../workers.service.js';
 
 const input = {
     cooperativeId: '550e8400-e29b-41d4-a716-446655440000',
@@ -246,4 +246,81 @@ test('retains revoked WORKER assignment history and creates a new active assignm
     assert.deepEqual(fixture.roleAssignments[0], revokedAssignment);
     assert.equal(fixture.roleAssignments[1].revokedAt, null);
     assert.match(fixture.events.find(([name]) => name === 'lock')[1], /pg_advisory_xact_lock\(hashtextextended\(\?, 0\)\)/);
+});
+
+const listFilters = {
+    cooperativeId: '550e8400-e29b-41d4-a716-446655440000',
+    serviceId: '550e8400-e29b-41d4-a716-446655440001',
+    search: 'Ramesh',
+    profileStatus: 'APPROVED',
+    accountStatus: 'ACTIVE',
+    isAvailable: false,
+    page: 2,
+    limit: 10,
+};
+
+function stubWorkerListing(result) {
+    const calls = [];
+    const repository = {
+        findWorkers: async (query) => {
+            calls.push(query);
+            if (result instanceof Error) throw result;
+            return result;
+        },
+    };
+    return { calls, repository };
+}
+
+test('lists workers with calculated offset and explicit response mapping', async (t) => {
+    const joiningDate = new Date('2026-12-17T00:00:00.000Z');
+    const { calls, repository } = stubWorkerListing({
+        workers: [{
+            id: 'worker-1',
+            userId: 'user-1',
+            cooperativeId: listFilters.cooperativeId,
+            serviceId: listFilters.serviceId,
+            fullName: 'Ramesh Worker',
+            profileStatus: 'APPROVED',
+            isAvailable: false,
+            joiningDate,
+            user: { phoneNumber: '+919876543210', accountStatus: 'ACTIVE' },
+            rejectionReason: 'must not be exposed',
+        }],
+        total: 21,
+    });
+
+    const result = await listWorkers(listFilters, repository);
+
+    assert.deepEqual(calls, [{ ...listFilters, skip: 10, take: 10 }]);
+    assert.deepEqual(result, {
+        data: [{
+            id: 'worker-1',
+            userId: 'user-1',
+            cooperativeId: listFilters.cooperativeId,
+            serviceId: listFilters.serviceId,
+            fullName: 'Ramesh Worker',
+            phoneNumber: '+919876543210',
+            profileStatus: 'APPROVED',
+            accountStatus: 'ACTIVE',
+            isAvailable: false,
+            joiningDate: '2026-12-17',
+        }],
+        meta: { page: 2, limit: 10, total: 21, totalPages: 3 },
+    });
+});
+
+test('returns a successful empty page with zero total pages', async (t) => {
+    const { calls, repository } = stubWorkerListing({ workers: [], total: 0 });
+    const result = await listWorkers({ cooperativeId: listFilters.cooperativeId, page: 1, limit: 20 }, repository);
+
+    assert.deepEqual(calls, [{ cooperativeId: listFilters.cooperativeId, page: 1, limit: 20, skip: 0, take: 20 }]);
+    assert.deepEqual(result, { data: [], meta: { page: 1, limit: 20, total: 0, totalPages: 0 } });
+});
+
+test('propagates unexpected listing repository errors', async (t) => {
+    const failure = new Error('database unavailable');
+    const { repository } = stubWorkerListing(failure);
+
+    await assert.rejects(listWorkers({ cooperativeId: listFilters.cooperativeId, page: 1, limit: 20 }, repository),
+        (error) => error === failure);
 });

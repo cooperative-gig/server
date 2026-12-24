@@ -4,11 +4,11 @@ import http from 'node:http';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import jwt from 'jsonwebtoken';
-import { prisma } from '../../database/prisma.js';
-import { env } from '../../config/env.js';
-import { errorMiddleware } from '../../middlewares/error.middleware.js';
-import { notFoundMiddleware } from '../../middlewares/not-found.middleware.js';
-import apiRouter from '../../routes/index.js';
+import { prisma } from '../../../database/prisma.js';
+import { env } from '../../../config/env.js';
+import { errorMiddleware } from '../../../middlewares/error.middleware.js';
+import { notFoundMiddleware } from '../../../middlewares/not-found.middleware.js';
+import apiRouter from '../../../routes/index.js';
 
 const body = {
     cooperativeId: '550e8400-e29b-41d4-a716-446655440000',
@@ -37,6 +37,29 @@ async function post(url, { token, json = body } = {}) {
     if (token) headers.cookie = `accessToken=${token}`;
     const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(json) });
     return { status: response.status, body: await response.json() };
+}
+
+async function get(url, { token } = {}) {
+    const headers = {};
+    if (token) headers.cookie = `accessToken=${token}`;
+    const response = await fetch(url, { method: 'GET', headers });
+    return { status: response.status, body: await response.json() };
+}
+
+function makeAuthenticatedWorkerToken(t) {
+    const sessionFindFirst = prisma.authSession.findFirst;
+    prisma.authSession.findFirst = async () => ({
+        user: { id: '550e8400-e29b-41d4-a716-446655440099', phoneNumber: '+919999999999', accountStatus: 'ACTIVE' },
+    });
+    t.after(() => { prisma.authSession.findFirst = sessionFindFirst; });
+    const originalAccessSecret = env.JWT_ACCESS_SECRET;
+    env.JWT_ACCESS_SECRET = 'worker-route-test-secret';
+    t.after(() => { env.JWT_ACCESS_SECRET = originalAccessSecret; });
+    return jwt.sign({
+        sub: '550e8400-e29b-41d4-a716-446655440099',
+        sid: '550e8400-e29b-41d4-a716-446655440098',
+        type: 'access',
+    }, env.JWT_ACCESS_SECRET, { expiresIn: '5m' });
 }
 
 function stubRegistrationTransaction(t) {
@@ -98,4 +121,50 @@ test('authenticated request reaches the mounted route, fails closed, and perform
     assert.equal(response.body.message, 'Cooperative administrator authorization is not available.');
     assert.equal('error' in response.body, false);
     assert.equal(transaction.callCount(), 0);
+});
+
+test('GET listing route rejects unauthenticated requests before query validation or listing', async (t) => {
+    const url = await startTestServer(t);
+    let listingCalls = 0;
+    const originalFindMany = prisma.worker.findMany;
+    const originalCount = prisma.worker.count;
+    prisma.worker.findMany = async () => { listingCalls += 1; return []; };
+    prisma.worker.count = async () => { listingCalls += 1; return 0; };
+    t.after(() => {
+        prisma.worker.findMany = originalFindMany;
+        prisma.worker.count = originalCount;
+    });
+
+    const response = await get(url);
+
+    assert.equal(response.status, 401);
+    assert.equal(response.body.code, 'UNAUTHORIZED');
+    assert.equal(listingCalls, 0);
+});
+
+test('GET listing validates query before failing closed and never queries worker data', async (t) => {
+    const url = await startTestServer(t);
+    const token = makeAuthenticatedWorkerToken(t);
+    let listingCalls = 0;
+    const originalFindMany = prisma.worker.findMany;
+    const originalCount = prisma.worker.count;
+    prisma.worker.findMany = async () => { listingCalls += 1; return []; };
+    prisma.worker.count = async () => { listingCalls += 1; return 0; };
+    t.after(() => {
+        prisma.worker.findMany = originalFindMany;
+        prisma.worker.count = originalCount;
+    });
+
+    const invalid = await get(`${url}?cooperativeId=invalid`, { token });
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.body.code, 'VALIDATION_ERROR');
+    assert.equal(listingCalls, 0);
+
+    const valid = await get(`${url}?cooperativeId=550e8400-e29b-41d4-a716-446655440000`, { token });
+    assert.equal(valid.status, 503);
+    assert.equal(valid.body.success, false);
+    assert.equal(valid.body.code, 'WORKER_AUTHORIZATION_UNAVAILABLE');
+    assert.equal(valid.body.message, 'Cooperative administrator authorization is not available.');
+    assert.equal('error' in valid.body, false);
+    assert.equal(listingCalls, 0);
 });

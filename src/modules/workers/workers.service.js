@@ -80,3 +80,39 @@ export async function registerWorker({ cooperativeId, serviceId, fullName, phone
         }
     });
 }
+
+function formatJoiningDate(value) {
+    if (typeof value === 'string') return value.slice(0, 10);
+    return value.toISOString().slice(0, 10);
+}
+
+export async function listWorkers(filters, repository = workerRepository) {
+    const { page, limit } = filters;
+    const skip = (page - 1) * limit;
+    const { workers, total } = await repository.findWorkers({
+        ...filters,
+        skip,
+        take: limit,
+    });
+
+    return {
+        data: workers.map((worker) => ({
+            id: worker.id,
+            userId: worker.userId,
+            cooperativeId: worker.cooperativeId,
+            serviceId: worker.serviceId,
+            fullName: worker.fullName,
+            phoneNumber: worker.user.phoneNumber,
+            profileStatus: worker.profileStatus,
+            accountStatus: worker.user.accountStatus,
+            isAvailable: worker.isAvailable,
+            joiningDate: formatJoiningDate(worker.joiningDate),
+        })),
+        meta: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit),
+        },
+    };
+}
